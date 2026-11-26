@@ -423,38 +423,13 @@ Kategori
 
 
 <select name="kategori" required>
-
-
-<option value="">
-Pilih Kategori
-</option>
-
-
-<option>
-Paket Nasi Padang
-</option>
-
-
-<option>
-Lauk Utama
-</option>
-
-
-<option>
-Gulai & Masakan Berkuah
-</option>
-
-
-<option>
-Lauk Tambahan
-</option>
-
-
-<option>
-Minuman
-</option>
-
-
+    <option value="">Pilih kategori</option>
+    <?php
+    $qKat = mysqli_query($conn, "SELECT nama FROM kategori WHERE status = 'aktif' ORDER BY urutan ASC, nama ASC");
+    while ($kat = mysqli_fetch_assoc($qKat)):
+    ?>
+        <option value="<?= htmlspecialchars($kat['nama']) ?>"><?= htmlspecialchars($kat['nama']) ?></option>
+    <?php endwhile; ?>
 </select>
 
 

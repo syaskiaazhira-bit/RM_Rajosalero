@@ -226,7 +226,7 @@ Daftar Bahan Baku
  Stok Masuk
 </a>
 
-<a href="riwayat_stok.php" class="btn-riwayat">
+<a href="riwayat_stok.php" class="btn-tambah">
 Riwayat Stok
 </a>
 

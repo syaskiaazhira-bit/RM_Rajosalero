@@ -972,3 +972,9 @@ grid-template-columns:repeat(2,1fr);
 
 
 }
+
+/* Sidebar bisa di-scroll agar menu Logout di bawah tetap terlihat */
+.sidebar {
+    height: 100vh;
+    overflow-y: auto;
+}

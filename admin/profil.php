@@ -30,7 +30,7 @@ $error = '';
 
 $stmt = mysqli_prepare(
     $conn,
-    "SELECT id, nama, username
+    "SELECT id, nama, username, password
      FROM admin
      WHERE id = ?
      LIMIT 1"
@@ -80,6 +80,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
     $username = trim($_POST['username'] ?? '');
 
+    $password_lama = $_POST['password_lama'] ?? '';
     $password_baru = $_POST['password_baru'] ?? '';
 
     $konfirmasi_password = $_POST['konfirmasi_password'] ?? '';
@@ -89,6 +90,13 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
     if ($nama === '' || $username === '') {
 
         $error = 'Nama dan username wajib diisi.';
+
+    }
+
+
+    elseif ($password_baru !== '' && !password_verify($password_lama, $admin['password'])) {
+
+        $error = 'Password lama tidak sesuai.';
 
     }
 
@@ -210,6 +218,7 @@ if ($_SERVER['REQUEST_METHOD'] === 'POST') {
 
 
                 $_SESSION['admin_name'] = $nama;
+                $_SESSION['admin_nama'] = $nama;
 
                 $_SESSION['admin_username'] = $username;
 
@@ -465,6 +474,17 @@ Kosongkan jika tidak ingin mengganti password.
 
 <div class="form-group">
 
+
+<label for="password_lama">
+    Password Lama
+</label>
+
+<input
+    type="password"
+    id="password_lama"
+    name="password_lama"
+    placeholder="Wajib diisi jika ingin mengganti password"
+>
 
 <label for="password_baru">
 Password Baru

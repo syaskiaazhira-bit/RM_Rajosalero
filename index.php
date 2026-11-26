@@ -1,6 +1,14 @@
 <?php
+if (session_status() === PHP_SESSION_NONE) {
+    session_start();
+}
 
 require_once "admin/database.php";
+require_once __DIR__ . "/includes/pengaturan.php";
+$set = ambilPengaturan($conn);
+require_once __DIR__ . "/includes/kunjungan.php";
+catatKunjungan($conn);
+require_once __DIR__ . "/includes/promo.php";
 
 
 $query = mysqli_query(
@@ -10,37 +18,37 @@ $query = mysqli_query(
 
 
 $menus = [];
+$persenDiskon = ambilPersenDiskon($conn);
 
+$daftarPengiriman = [];
+$qKirim = mysqli_query($conn, "SELECT id, wilayah, biaya FROM pengiriman WHERE status = 'Aktif' ORDER BY wilayah ASC");
+while ($k = mysqli_fetch_assoc($qKirim)) {
+    $daftarPengiriman[] = ['id' => (int)$k['id'], 'wilayah' => $k['wilayah'], 'biaya' => (int)$k['biaya']];
+}
+
+
+function ikonKategori($nama) {
+    $n = strtolower($nama);
+
+    if (strpos($n, 'minuman') !== false) return '🥤';
+    if (strpos($n, 'paket') !== false)   return '🍚';
+    if (strpos($n, 'gulai') !== false)   return '🍲';
+    if (strpos($n, 'ayam') !== false)    return '🍗';
+    if (strpos($n, 'lauk') !== false)    return '🍖';
+
+    return '🍽️';
+}
+
+$daftarKategori = [];
+$qKat = mysqli_query($conn, "SELECT nama, gambar FROM kategori WHERE status = 'aktif' ORDER BY urutan ASC, nama ASC");
+while ($kt = mysqli_fetch_assoc($qKat)) {
+    $daftarKategori[] = $kt;
+}
 
 while($row = mysqli_fetch_assoc($query)){
 
 
-    switch($row['kategori']){
-
-        case "Paket Nasi Padang":
-            $kategori = "paket";
-            break;
-
-        case "Lauk Utama":
-            $kategori = "lauk";
-            break;
-
-        case "Gulai & Masakan Berkuah":
-            $kategori = "gulai";
-            break;
-
-        case "Lauk Tambahan":
-            $kategori = "tambahan";
-            break;
-
-        case "Minuman":
-            $kategori = "minuman";
-            break;
-
-        default:
-            $kategori = "lainnya";
-
-    }
+    $kategori = $row['kategori'];
 
 
 
@@ -48,7 +56,9 @@ while($row = mysqli_fetch_assoc($query)){
 
         "id" => $row['id'],
         "nama" => $row['nama_menu'],
-        "harga" => (int)$row['harga'],
+        "harga" => hargaSetelahPromo($row['kategori'], (int)$row['harga'], $persenDiskon),
+        "harga_asli" => (int)$row['harga'],
+        "stok" => $row['stok'] === null ? null : (int)$row['stok'],
         "kategori" => $kategori,
         "gambar" => basename($row['gambar']),
         "deskripsi" => $row['deskripsi']
@@ -67,129 +77,112 @@ while($row = mysqli_fetch_assoc($query)){
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
     <title>RM Rajo Salero</title>
     <link rel="stylesheet" href="style.css">
+    <link rel="stylesheet" href="halaman.css">
+<?php if (!empty($set['favicon'])): ?>
+        <link rel="icon" href="<?= htmlspecialchars($set['favicon']) ?>">
+    <?php endif; ?>
 </head>
 
 <body>
 
     <!-- ================= NAVBAR ================= -->
 
-    <nav class="navbar">
-        <div class="logo">RM Rajo Salero</div>
+        <nav class="navbar">
+        <div class="logo">
+            <?php if (!empty($set['logo'])): ?>
+                <img src="<?= htmlspecialchars($set['logo']) ?>" alt="<?= htmlspecialchars($set['nama_toko']) ?>" style="height:44px;">
+            <?php else: ?>
+                <?= htmlspecialchars($set['nama_toko']) ?>
+            <?php endif; ?>
+        </div>
 
         <div class="nav-links">
             <a href="#home" onclick="tutupPesananDashboard()">Home</a>
             <a href="#kategori" onclick="scrollToKategori(event)">Menu</a>
             <a href="#pesanan" onclick="bukaPesananSection(event)">
-    Pesanan
-    <span id="pesananBadge" class="pesanan-badge">0</span>
-</a>
-            <a href="#tentang" onclick="tutupPesananDashboard()">Tentang</a>
+                Pesanan
+                <span id="pesananBadge" class="pesanan-badge">0</span>
+            </a>
+            <a href="wishlist.php">Wishlist</a>
+            <a href="lacak.php">Lacak</a>
+            <?php if (isset($_SESSION['pelanggan_id'])): ?>
+                <a href="riwayat.php">Riwayat</a>
+                <a href="akun.php">Akun</a>
+                <a href="logout_pelanggan.php">Keluar</a>
+            <?php else: ?>
+                <a href="login_pelanggan.php">Masuk</a>
+            <?php endif; ?>
+            <a href="tentang.php">Tentang</a>
+            <a href="kontak.php">Kontak</a>
         </div>
     </nav>
 
 
-    <!-- ================= SLIDER ================= -->
+        <?php
+    // ===== AMBIL PROMO AKTIF (untuk slide pertama) =====
+    $qPromo = mysqli_query(
+        $conn,
+        "SELECT nama_promo, deskripsi, potongan FROM promo
+         WHERE status = 'aktif' AND berlaku_sampai >= CURDATE()
+         ORDER BY berlaku_sampai ASC LIMIT 1"
+    );
+    $promoAktif = $qPromo ? mysqli_fetch_assoc($qPromo) : null;
+
+    // ===== DAFTAR SLIDE (urutan = urutan tampil) =====
+    $slides = [
+        [
+            "bg"     => "banner1.jpg",
+            "judul"  => "Selamat Datang di <span>RM Rajo Salero</span>",
+            "isi"    => "Nikmati cita rasa masakan khas Minang dengan pilihan menu yang lengkap dan menggugah selera.",
+            "tombol" => "Lihat Kategori Menu",
+            "aksi"   => "scrollToKategori()"
+        ],
+        [
+            "bg"     => "banner2.jpg",
+            "judul"  => $promoAktif ? htmlspecialchars($promoAktif['nama_promo']) : "Promo Spesial",
+            "isi"    => $promoAktif
+                        ? "Diskon " . (int)$promoAktif['potongan'] . "%. " . htmlspecialchars($promoAktif['deskripsi'])
+                        : "Nantikan promo menarik dari kami.",
+            "tombol" => "Lihat Promo",
+            "aksi"   => "tampilkanPromo()"
+        ],
+        [
+            "bg"     => "banner3.jpg",
+            "judul"  => "Cita Rasa Khas Minang",
+            "isi"    => "Lengkapi hidangan dengan paket nasi Padang yang praktis dan lezat.",
+            "tombol" => "Lihat Menu Favorit",
+            "aksi"   => "document.querySelector('.favorit-section').scrollIntoView({behavior: 'smooth', block: 'start'})"
+        ]
+    ];
+
+    $jumlahSlide = count($slides);
+
+    // Fungsi untuk menampilkan satu slide (clone = salinan untuk efek looping)
+    function tampilkanSlide($s, $clone = false) {
+        $kelas = $clone ? "slide slide-clone" : "slide";
+        echo '<div class="' . $kelas . '" style="background-image: url(\'images/' . $s['bg'] . '\');">';
+        echo '<div class="slide-overlay"></div>';
+        echo '<div class="slide-content">';
+        echo '<h1>' . $s['judul'] . '</h1>';
+        echo '<p>' . $s['isi'] . '</p>';
+        echo '<button onclick="' . $s['aksi'] . '">' . $s['tombol'] . '</button>';
+        echo '</div></div>';
+    }
+    ?>
 
     <section class="hero" id="home">
 
         <div class="slider">
 
             <div class="slider-track">
-
-                <!-- CLONE SLIDE 3 -->
-                <div class="slide" style="background-image: url('images/banner3.jpg');">
-                    <div class="slide-overlay"></div>
-
-                    <div class="slide-content">
-                        <h1>Cita Rasa Khas Minang</h1>
-                        <p>
-                            Lengkapi hidangan dengan paket nasi Padang
-                            yang praktis dan lezat.
-                        </p>
-
-                        <button onclick="tampilkanKategori('paket')">
-                            Lihat Paket
-                        </button>
-                    </div>
-                </div>
-
-                <!-- SLIDE 1 -->
-                <div class="slide" style="background-image: url('images/banner1.jpg');">
-                    <div class="slide-overlay"></div>
-
-                    <div class="slide-content">
-                        <h1>
-                            Selamat Datang di
-                            <span>RM Rajo Salero</span>
-                        </h1>
-                        <p>
-                            Nikmati cita rasa masakan khas Minang dengan
-                            pilihan menu yang lengkap dan menggugah selera.
-                        </p>
-
-                        <button onclick="scrollToKategori()">
-                            Lihat Kategori Menu
-                        </button>
-                    </div>
-                </div>
-
-                <!-- SLIDE 2 -->
-                <div class="slide" style="background-image: url('images/banner2.jpg');">
-                    <div class="slide-overlay"></div>
-
-                    <div class="slide-content">
-                        <h1>Menu Favorit Minang</h1>
-                        <p>
-                            Pilihan lauk khas Padang yang cocok untuk
-                            menemani makan siang maupun makan malam.
-                        </p>
-
-                        <button onclick="tampilkanKategori('lauk')">
-                            Lihat Lauk Favorit
-                        </button>
-                    </div>
-                </div>
-
-                <!-- SLIDE 3 -->
-                <div class="slide" style="background-image: url('images/banner3.jpg');">
-                    <div class="slide-overlay"></div>
-
-                    <div class="slide-content">
-                        <h1>Cita Rasa Khas Minang</h1>
-                        <p>
-                            Lengkapi hidangan dengan paket nasi Padang
-                            yang praktis dan lezat.
-                        </p>
-
-                        <button onclick="tampilkanKategori('paket')">
-                            Lihat Paket
-                        </button>
-                    </div>
-                </div>
-
-                <!-- CLONE SLIDE 1 -->
-                <div class="slide" style="background-image: url('images/banner1.jpg');">
-                    <div class="slide-overlay"></div>
-
-                    <div class="slide-content">
-                        <h1>
-                            Selamat Datang di
-                            <span>RM Rajo Salero</span>
-                        </h1>
-                        <p>
-                            Nikmati cita rasa masakan khas Minang dengan
-                            pilihan menu yang lengkap dan menggugah selera.
-                        </p>
-
-                        <button onclick="scrollToKategori()">
-                            Lihat Kategori Menu
-                        </button>
-                    </div>
-                </div>
-
+                <?php
+                tampilkanSlide($slides[$jumlahSlide - 1], true); // clone slide terakhir
+                foreach ($slides as $s) {
+                    tampilkanSlide($s);
+                }
+                tampilkanSlide($slides[0], true); // clone slide pertama
+                ?>
             </div>
-
-            <!-- TOMBOL SLIDER -->
 
             <button class="slider-arrow prev" onclick="ubahSlide(-1)">
                 &#10094;
@@ -199,21 +192,58 @@ while($row = mysqli_fetch_assoc($query)){
                 &#10095;
             </button>
 
-
-            <!-- DOT -->
-
             <div class="slider-dots">
-                <span class="dot active" onclick="keSlide(0)"></span>
-                <span class="dot" onclick="keSlide(1)"></span>
-                <span class="dot" onclick="keSlide(2)"></span>
+                <?php for ($i = 0; $i < $jumlahSlide; $i++): ?>
+                    <span class="dot<?= $i === 0 ? ' active' : '' ?>" onclick="keSlide(<?= $i ?>)"></span>
+                <?php endfor; ?>
             </div>
 
         </div>
 
     </section>
 
+<!-- ================= PROMO SPESIAL ================= -->
 
-    <!-- ================= KATEGORI ================= -->
+    <?php
+    $qPromoList = mysqli_query(
+        $conn,
+        "SELECT nama_promo, deskripsi, potongan, berlaku_sampai FROM promo
+         WHERE status = 'aktif' AND berlaku_sampai >= CURDATE()
+         ORDER BY berlaku_sampai ASC"
+    );
+    ?>
+
+    <section class="section promo-section" id="promo" style="display: none;">
+
+        <div class="section-heading">
+            <h2>Promo Spesial</h2>
+            <p>Promo yang sedang berlaku di RM Rajo Salero.</p>
+        </div>
+
+        <div class="promo-home-grid">
+            <?php if ($qPromoList && mysqli_num_rows($qPromoList) > 0): ?>
+                <?php while ($p = mysqli_fetch_assoc($qPromoList)): ?>
+                    <div class="promo-home-card">
+                        <span class="promo-home-badge">Diskon <?= (int)$p['potongan'] ?>%</span>
+                        <h3><?= htmlspecialchars($p['nama_promo']) ?></h3>
+                        <p><?= htmlspecialchars($p['deskripsi']) ?></p>
+                        <small>Berlaku sampai <?= date('d M Y', strtotime($p['berlaku_sampai'])) ?></small>
+                        <div>
+                            <a class="btn-maps" href="paket.php">Pesan Paket</a>
+                        </div>
+                    </div>
+                <?php endwhile; ?>
+            <?php else: ?>
+                <div class="promo-home-card">
+                    <h3>Nantikan Promo Menarik</h3>
+                    <p>Belum ada promo yang berlaku saat ini. Pantau terus halaman ini ya.</p>
+                </div>
+            <?php endif; ?>
+        </div>
+
+    </section>
+
+<!-- ================= KATEGORI ================= -->
 
     <section class="section kategori-section" id="kategori">
 
@@ -225,84 +255,22 @@ while($row = mysqli_fetch_assoc($query)){
 
         <div class="kategori-grid">
 
-            <!-- PAKET -->
-            <div
-                class="kategori-card"
-                style="background-image: url('images/kategoripaket.jpg');"
-                onclick="tampilkanKategori('paket')"
-            >
-                <div class="kategori-overlay"></div>
+            <?php foreach ($daftarKategori as $k): ?>
+                <div
+                    class="kategori-card"
+                    style="<?= !empty($k['gambar'])
+                        ? "background-image: url('" . htmlspecialchars($k['gambar']) . "');"
+                        : "background: linear-gradient(135deg, #7d1f1b, #9d2824);" ?>"
+                    onclick="tampilkanKategori(<?= htmlspecialchars(json_encode($k['nama']), ENT_QUOTES) ?>)"
+                >
+                    <div class="kategori-overlay"></div>
 
-                <div class="kategori-content">
-                    <div class="kategori-icon">🍚</div>
-                    <h3>Paket Nasi Padang</h3>
-                    <p>Paket nasi lengkap dengan lauk khas Minang.</p>
+                    <div class="kategori-content">
+                        <div class="kategori-icon"><?= ikonKategori($k['nama']) ?></div>
+                        <h3><?= htmlspecialchars($k['nama']) ?></h3>
+                    </div>
                 </div>
-            </div>
-
-
-            <!-- LAUK -->
-            <div
-                class="kategori-card"
-                style="background-image: url('images/kategorilauk.jpg');"
-                onclick="tampilkanKategori('lauk')"
-            >
-                <div class="kategori-overlay"></div>
-
-                <div class="kategori-content">
-                    <div class="kategori-icon">🍖</div>
-                    <h3>Lauk Utama</h3>
-                    <p>Berbagai pilihan lauk khas Padang.</p>
-                </div>
-            </div>
-
-
-            <!-- GULAI -->
-            <div
-                class="kategori-card"
-                style="background-image: url('images/kategorigulai.jpg');"
-                onclick="tampilkanKategori('gulai')"
-            >
-                <div class="kategori-overlay"></div>
-
-                <div class="kategori-content">
-                    <div class="kategori-icon">🍲</div>
-                    <h3>Gulai & Berkuah</h3>
-                    <p>Masakan berkuah dengan rempah khas Minang.</p>
-                </div>
-            </div>
-
-
-            <!-- TAMBAHAN -->
-            <div
-                class="kategori-card"
-                style="background-image: url('images/kategoritambahan.jpg');"
-                onclick="tampilkanKategori('tambahan')"
-            >
-                <div class="kategori-overlay"></div>
-
-                <div class="kategori-content">
-                    <div class="kategori-icon">🥚</div>
-                    <h3>Lauk Tambahan</h3>
-                    <p>Pelengkap untuk membuat hidangan semakin lengkap.</p>
-                </div>
-            </div>
-
-
-            <!-- MINUMAN -->
-            <div
-                class="kategori-card"
-                style="background-image: url('images/kategoriminuman.jpg');"
-                onclick="tampilkanKategori('minuman')"
-            >
-                <div class="kategori-overlay"></div>
-
-                <div class="kategori-content">
-                    <div class="kategori-icon">🥤</div>
-                    <h3>Minuman</h3>
-                    <p>Minuman segar untuk menemani makananmu.</p>
-                </div>
-            </div>
+            <?php endforeach; ?>
 
         </div>
 
@@ -474,6 +442,11 @@ while($row = mysqli_fetch_assoc($query)){
                         <strong id="summarySambal">Gratis</strong>
                     </div>
 
+                    <div class="summary-money-row">
+                        <span>Ongkir</span>
+                        <strong id="summaryOngkir">Pilih wilayah</strong>
+                    </div>
+
                     <div class="summary-total-row">
                         <span>Total</span>
                         <strong id="totalHarga">Rp0</strong>
@@ -494,31 +467,18 @@ while($row = mysqli_fetch_assoc($query)){
 
     <!-- ================= FOOTER ================= -->
 
-   <footer class="footer">
-
-    <div class="footer-content">
-
-        <div>
-            <h3>RM Rajo Salero</h3>
-            <p>Cita rasa khas Minang di setiap hidangan.</p>
+           <footer class="halaman-footer">
+        <div class="footer-links">
+            <a href="tentang.php">Tentang Kami</a>
+            <a href="kontak.php">Kontak Kami</a>
+            <a href="blog.php">Blog</a>
+            <a href="testimoni.php">Testimoni</a>
+            <a href="faq.php">FAQ</a>
+            <a href="syarat.php">Syarat &amp; Ketentuan</a>
+            <a href="privasi.php">Kebijakan Privasi</a>
         </div>
-
-        <div>
-            <p>📍 Perum Villa Pertiwi Blok E5/6, Kota Depok Jawa Barat </p>
-            <p>📞 081315454459</p>
-        </div>
-
-    </div>
-
-    <div class="footer-bottom">
-        <span>© 2026 RM Rajo Salero</span>
-
-        <a href="admin/login.php" class="admin-login-link">
-            Admin Login
-        </a>
-    </div>
-
-</footer>
+        <p>&copy; <?= date('Y') ?> <?= htmlspecialchars($set['nama_toko']) ?>. Hak cipta dilindungi.</p>
+    </footer>
 
 
     <!-- ================= MODAL PEMBAYARAN ================= -->
@@ -578,6 +538,23 @@ while($row = mysqli_fetch_assoc($query)){
 
     <div class="form-group">
 
+        <label>Jenis Pesanan</label>
+
+        <div class="jenis-pilihan">
+            <label class="jenis-opsi">
+                <input type="radio" name="jenisPesanan" value="antar" checked onchange="ubahJenisPesanan()">
+                Antar ke Rumah
+            </label>
+            <label class="jenis-opsi">
+                <input type="radio" name="jenisPesanan" value="makan_di_tempat" onchange="ubahJenisPesanan()">
+                Makan di Tempat
+            </label>
+        </div>
+
+    </div>
+
+    <div class="form-group">
+
         <label>Nama Pelanggan</label>
 
         <input 
@@ -607,6 +584,22 @@ while($row = mysqli_fetch_assoc($query)){
         <textarea
         id="alamatPelanggan"
         placeholder="Alamat pelanggan"></textarea>
+
+    </div>
+
+
+    <div class="form-group">
+
+        <label>Wilayah Pengiriman</label>
+
+        <select id="wilayahPengiriman" onchange="updateOngkir()">
+            <option value="">-- Pilih wilayah --</option>
+            <?php foreach ($daftarPengiriman as $w): ?>
+                <option value="<?= (int)$w['id'] ?>">
+                    <?= htmlspecialchars($w['wilayah']) ?> (Rp <?= number_format($w['biaya'], 0, ',', '.') ?>)
+                </option>
+            <?php endforeach; ?>
+        </select>
 
     </div>
 
@@ -722,9 +715,24 @@ while($row = mysqli_fetch_assoc($query)){
         }
 
 
+                /* =========================
+           PROMO
+        ========================= */
+
+        function tampilkanPromo() {
+            const promo = document.getElementById("promo");
+
+            promo.style.display = "block";
+            promo.scrollIntoView({ behavior: "smooth", block: "start" });
+        }
+
+
         /* =========================
            SLIDER
         ========================= */
+
+        // Jumlah slide asli (tidak termasuk clone)
+        const JUMLAH_SLIDE = document.querySelectorAll(".slide:not(.slide-clone)").length;
 
         let slideSekarang = 1;
         let timerSlider = null;
@@ -748,10 +756,7 @@ while($row = mysqli_fetch_assoc($query)){
         function updateDot() {
             const dots = document.querySelectorAll(".dot");
 
-            let indexDot = slideSekarang - 1;
-
-            if (indexDot < 0) indexDot = 2;
-            if (indexDot > 2) indexDot = 0;
+            const indexDot = (slideSekarang - 1 + JUMLAH_SLIDE) % JUMLAH_SLIDE;
 
             dots.forEach(dot => dot.classList.remove("active"));
 
@@ -800,13 +805,13 @@ while($row = mysqli_fetch_assoc($query)){
         if (sliderTrack) {
             sliderTrack.addEventListener("transitionend", function() {
 
-                if (slideSekarang === 4) {
+                if (slideSekarang === JUMLAH_SLIDE + 1) {
                     slideSekarang = 1;
                     updateSlider(false);
                 }
 
                 if (slideSekarang === 0) {
-                    slideSekarang = 3;
+                    slideSekarang = JUMLAH_SLIDE;
                     updateSlider(false);
                 }
 
@@ -814,7 +819,7 @@ while($row = mysqli_fetch_assoc($query)){
             });
         }
 
-        /* =========================
+/* =========================
            KATEGORI
         ========================= */
 
@@ -822,25 +827,11 @@ while($row = mysqli_fetch_assoc($query)){
 
             const hasil = menu.filter(item => item.kategori === kategori);
 
-            const judul = {
-                paket: "Paket Nasi Padang",
-                lauk: "Lauk Utama",
-                gulai: "Gulai & Masakan Berkuah",
-                tambahan: "Lauk Tambahan",
-                minuman: "Minuman"
-            };
 
-            const deskripsi = {
-                paket: "Pilihan paket nasi Padang lengkap untuk menemani makanmu.",
-                lauk: "Pilihan lauk utama dengan cita rasa khas Minang.",
-                gulai: "Berbagai hidangan gulai dan masakan berkuah.",
-                tambahan: "Pelengkap yang cocok untuk hidangan nasi Padang.",
-                minuman: "Pilihan minuman segar untuk menemani makanan."
-            };
 
-            document.getElementById("judulKategori").textContent = judul[kategori];
+            document.getElementById("judulKategori").textContent = kategori;
 
-            document.getElementById("deskripsiKategori").textContent = deskripsi[kategori];
+            document.getElementById("deskripsiKategori").textContent = "Pilihan menu dari kategori " + kategori + ".";
 
             renderMenu(hasil, "menuKategori");
 
@@ -849,6 +840,152 @@ while($row = mysqli_fetch_assoc($query)){
 
             hasilSection.scrollIntoView({
                 behavior: "smooth"
+            });
+
+        }
+
+
+                /* =========================
+           ONGKIR
+        ========================= */
+
+        const daftarPengiriman = <?= json_encode($daftarPengiriman) ?>;
+
+        function isDineIn() {
+            const pilihan = document.querySelector('input[name="jenisPesanan"]:checked');
+            return pilihan && pilihan.value === "makan_di_tempat";
+        }
+
+        function teksOngkir(ongkir) {
+            if (isDineIn()) return "Makan di tempat";
+            return ongkir > 0 ? formatRupiah(ongkir) : "Pilih wilayah";
+        }
+
+        function ubahJenisPesanan() {
+            const dineIn = isDineIn();
+
+            document.getElementById("alamatPelanggan").closest(".form-group").style.display = dineIn ? "none" : "";
+            document.getElementById("wilayahPengiriman").closest(".form-group").style.display = dineIn ? "none" : "";
+
+            if (dineIn) {
+                document.getElementById("wilayahPengiriman").value = "";
+            }
+
+            updateOngkir();
+        }
+
+        function getOngkir() {
+            if (isDineIn()) return 0;
+
+            const pilihan = document.getElementById("wilayahPengiriman");
+            if (!pilihan || pilihan.value === "") return 0;
+
+            const wilayah = daftarPengiriman.find(w => String(w.id) === pilihan.value);
+            return wilayah ? Number(wilayah.biaya) : 0;
+        }
+
+        function updateOngkir() {
+            const ongkir = getOngkir();
+            const subtotal = hitungSubtotalPesanan();
+            const nasi = jumlahNasi * 5000;
+
+            document.getElementById("summaryOngkir").textContent = teksOngkir(ongkir);
+
+            document.getElementById("totalHarga").textContent =
+                formatRupiah(subtotal + nasi + ongkir);
+        }
+
+
+        /* =========================
+           NOTIFIKASI
+        ========================= */
+
+        function tampilkanToast(pesan, jenis = "info") {
+            let toast = document.getElementById("toastNotif");
+
+            if (!toast) {
+                toast = document.createElement("div");
+                toast.id = "toastNotif";
+                document.body.appendChild(toast);
+            }
+
+            toast.textContent = pesan;
+            toast.className = "toast-notif " + jenis;
+
+            requestAnimationFrame(() => {
+                toast.classList.add("tampil");
+            });
+
+            clearTimeout(toast._timer);
+            toast._timer = setTimeout(() => {
+                toast.classList.remove("tampil");
+            }, 2800);
+        }
+
+
+/* =========================
+           KONFIRMASI PESANAN
+        ========================= */
+
+        function tampilkanKonfirmasi(data) {
+            if (typeof tutupPembayaran === "function") tutupPembayaran();
+            if (typeof tutupPesananDashboard === "function") tutupPesananDashboard();
+
+            document.getElementById("konfirmasiNomor").textContent = "#" + data.pesanan_id;
+            document.getElementById("konfirmasiTotal").textContent = formatRupiah(data.total);
+            document.getElementById("modalKonfirmasi").style.display = "flex";
+        }
+
+        function tutupKonfirmasi() {
+            document.getElementById("modalKonfirmasi").style.display = "none";
+            location.reload();
+        }
+
+
+        /* =========================
+           MODAL LOGIN
+        ========================= */
+
+        const sudahLogin = <?= isset($_SESSION['pelanggan_id']) ? 'true' : 'false' ?>;
+
+        function tampilkanModalLogin() {
+            document.getElementById("modalLogin").style.display = "flex";
+        }
+
+        function tutupModalLogin() {
+            document.getElementById("modalLogin").style.display = "none";
+        }
+
+
+        /* =========================
+           WISHLIST
+        ========================= */
+
+        function simpanWishlist(id, tombol) {
+
+            if (!sudahLogin) {
+                tampilkanModalLogin();
+                return;
+            }
+
+            const data = new FormData();
+            data.append("aksi", "tambah");
+            data.append("id", id);
+
+            fetch("wishlist_proses.php", {
+                method: "POST",
+                body: data
+            })
+            .then(res => {
+                if (res.redirected) {
+                    tampilkanModalLogin();
+                    return;
+                }
+                tombol.textContent = "Tersimpan ✓";
+                tombol.disabled = true;
+            })
+            .catch(() => {
+                tampilkanToast("Gagal menyimpan ke wishlist. Coba lagi.", "peringatan");
             });
 
         }
@@ -887,15 +1024,21 @@ while($row = mysqli_fetch_assoc($query)){
                             <div class="menu-bottom">
 
                                 <span class="menu-price">
-                                    ${formatRupiah(item.harga)}
+                                    ${item.harga_asli > item.harga ? '<s class="harga-coret">' + formatRupiah(item.harga_asli) + '</s> ' : ''}${formatRupiah(item.harga)}
                                 </span>
 
-                                <button
-                                    class="btn-pesan"
-                                    onclick="bukaModal(${item.id})"
-                                >
-                                    Pesan
-                                </button>
+                                <div class="menu-aksi">
+
+                                    <button
+                                        class="btn-simpan"
+                                        onclick="simpanWishlist(${item.id}, this)"
+                                    >
+                                        Simpan
+                                    </button>
+
+                                    ${item.stok === 0 ? '<span class="stok-habis">Habis</span>' : `<button class="btn-pesan" onclick="bukaModal(${item.id})">Pesan</button>`}
+
+                                </div>
 
                             </div>
 
@@ -1112,6 +1255,24 @@ function tampilkanFavorit(){
 
 } 
 
+      function ubahJumlahPesanan(id, arah) {
+          const item = pesanan.find(p => String(p.id) === String(id));
+          if (!item) return;
+
+          const jumlahBaru = item.jumlah + arah;
+          if (jumlahBaru < 1) return;
+
+          // Batasi sesuai stok menu (kalau stoknya dibatasi)
+          const menuItem = menu.find(m => String(m.id) === String(id));
+          if (menuItem && menuItem.stok !== null && jumlahBaru > menuItem.stok) {
+              tampilkanToast("Stok " + item.nama + " tinggal " + menuItem.stok + " porsi.", "peringatan");
+              return;
+          }
+
+          item.jumlah = jumlahBaru;
+          renderPesanan();
+      }
+
       function renderPesanan() {
 
     updatePesananBadge();
@@ -1181,9 +1342,9 @@ function tampilkanFavorit(){
                             <div class="pesanan-item-bottom">
 
                                 <div class="quantity-control">
-                                    <button type="button" class="quantity-btn" disabled>−</button>
+                                    <button type="button" class="quantity-btn" onclick="ubahJumlahPesanan(${item.id}, -1)">−</button>
                                     <span class="quantity-value">${item.jumlah}</span>
-                                    <button type="button" class="quantity-btn" disabled>+</button>
+                                    <button type="button" class="quantity-btn" onclick="ubahJumlahPesanan(${item.id}, 1)">+</button>
                                 </div>
 
                                 <div class="pesanan-subtotal">
@@ -1223,8 +1384,10 @@ function tampilkanFavorit(){
                     ? "Gratis"
                     : sambalPilihan + " · Gratis";
 
+            document.getElementById("summaryOngkir").textContent = teksOngkir(getOngkir());
+
             document.getElementById("totalHarga").textContent =
-                formatRupiah(grandTotal);
+                formatRupiah(grandTotal + getOngkir());
         }
 
 
@@ -1279,13 +1442,13 @@ function tampilkanFavorit(){
         function bukaPembayaran() {
 
             if (pesanan.length === 0) {
-                alert("Silakan pilih menu terlebih dahulu.");
+                tampilkanToast("Silakan pilih menu terlebih dahulu.", "peringatan");
                 return;
             }
 
             const subtotal = hitungSubtotalPesanan();
             const nasiTotal = jumlahNasi * 5000;
-            const total = subtotal + nasiTotal;
+            const total = subtotal + nasiTotal + getOngkir();
 
             const paymentTotal =
                 document.getElementById("paymentTotal");
@@ -1343,7 +1506,7 @@ function tampilkanFavorit(){
         function konfirmasiPesanan() {
 
     if (pesanan.length === 0) {
-        alert("Belum ada pesanan.");
+        tampilkanToast("Belum ada pesanan.", "peringatan");
         return;
     }
 
@@ -1353,15 +1516,17 @@ function tampilkanFavorit(){
     const alamat = document.getElementById("alamatPelanggan").value;
 
 
-    if(nama === "" || hp === "" || alamat === ""){
-        alert("Lengkapi data pemesan dulu.");
+    if(nama === "" || hp === "" || (!isDineIn() && (alamat === "" || document.getElementById("wilayahPengiriman").value === ""))){
+        tampilkanToast("Lengkapi data pemesan dulu.", "peringatan");
         return;
     }
 
 
     const subtotal = hitungSubtotalPesanan();
     const nasiTotal = jumlahNasi * 5000;
-    const total = subtotal + nasiTotal;
+    const total = subtotal + nasiTotal + getOngkir();
+
+    console.log("DATA KIRIM", pesanan);
 
 
     fetch("simpan_pesanan.php", {
@@ -1376,8 +1541,11 @@ function tampilkanFavorit(){
 
             nama:nama,
             hp:hp,
-            alamat:alamat,
+            alamat:isDineIn() ? "Makan di tempat" : alamat,
+            jenis:isDineIn() ? "makan_di_tempat" : "antar",
             metode:metodePembayaran,
+            wilayah:document.getElementById("wilayahPengiriman").value,
+            nasi:jumlahNasi,
             total:total,
             pesanan:pesanan
 
@@ -1394,19 +1562,17 @@ console.log(data);
 
 if(data.status=="success"){
 
-    alert("✅ Pesanan berhasil dikonfirmasi!\n\nPesanan kamu sedang diproses.");
+    tampilkanKonfirmasi(data);
 
     tutupPembayaran();
 
-setTimeout(()=>{
-    location.reload();
-},1000);
+
 
 }
 
 else{
 
-alert("❌ Pesanan gagal dikirim");
+tampilkanToast("❌ Pesanan gagal dikirim", "peringatan");
 
 }
 
@@ -1486,12 +1652,55 @@ alert("❌ Pesanan gagal dikirim");
            START
         ========================= */
 
-        tampilkanFavorit();
+                tampilkanFavorit();
+
+        // Jika datang dari paket.php (index.php?pesan=ID), langsung buka pop-up pesan
+        const paramPesan = new URLSearchParams(window.location.search).get("pesan");
+
+        if (paramPesan) {
+            bukaModal(paramPesan);
+        }
+
+        if (window.location.hash === "#pesanan") {
+            tampilkanPesananSection();
+        }
 
         updateSlider(false);
         mulaiTimerSlider();
 
     </script>
+
+    <div class="modal-login modal-sukses" id="modalKonfirmasi" style="display: none;">
+        <div class="sukses-kotak">
+            <div class="sukses-ikon">✅</div>
+            <h2 class="sukses-judul">Pesanan Berhasil!</h2>
+            <p class="sukses-teks">Simpan nomor pesanan ini untuk melacak status pesananmu.</p>
+
+            <div class="sukses-nomor" id="konfirmasiNomor">#0</div>
+
+            <p class="sukses-total">Total: <strong id="konfirmasiTotal">Rp0</strong></p>
+
+            <div class="sukses-aksi">
+                <a href="lacak.php" class="sukses-tombol-kedua">Lacak Pesanan</a>
+                <button type="button" class="sukses-tombol-utama" onclick="tutupKonfirmasi()">Tutup</button>
+            </div>
+        </div>
+    </div>
+
+    <div class="modal-login" id="modalLogin" style="display: none;" onclick="if (event.target === this) tutupModalLogin()">
+        <div class="modal-login-kotak">
+            <div class="modal-login-ikon">🔒</div>
+            <h3>Masuk dulu yuk</h3>
+            <p>Simpan menu favoritmu dan lihat daftarnya kapan saja dengan masuk ke akun RM Rajo Salero.</p>
+
+            <div class="modal-login-aksi">
+                <a href="login_pelanggan.php" class="modal-btn-utama">Masuk</a>
+                <a href="daftar.php" class="modal-btn-kedua">Daftar Akun</a>
+            </div>
+
+            <button type="button" class="modal-login-nanti" onclick="tutupModalLogin()">Nanti saja</button>
+        </div>
+    </div>
 
 </body>
 

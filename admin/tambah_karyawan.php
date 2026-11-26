@@ -7,6 +7,8 @@ if(!isset($_SESSION['admin_id'])){
     exit;
 }
 
+require_once __DIR__ . '/hak_akses.php';
+
 
 ?>
 

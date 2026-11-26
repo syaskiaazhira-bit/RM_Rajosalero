@@ -442,43 +442,14 @@ Kategori
 
 
 <select name="kategori" required>
-
-
-<option value="Paket Nasi Padang"
-<?= $data['kategori']=="Paket Nasi Padang" ? "selected":""; ?>>
-Paket Nasi Padang
-</option>
-
-
-
-<option value="Lauk Utama"
-<?= $data['kategori']=="Lauk Utama" ? "selected":""; ?>>
-Lauk Utama
-</option>
-
-
-
-<option value="Gulai & Masakan Berkuah"
-<?= $data['kategori']=="Gulai & Masakan Berkuah" ? "selected":""; ?>>
-Gulai & Masakan Berkuah
-</option>
-
-
-
-<option value="Lauk Tambahan"
-<?= $data['kategori']=="Lauk Tambahan" ? "selected":""; ?>>
-Lauk Tambahan
-</option>
-
-
-
-<option value="Minuman"
-<?= $data['kategori']=="Minuman" ? "selected":""; ?>>
-Minuman
-</option>
-
-
-
+    <?php
+    $qKat = mysqli_query($conn, "SELECT nama FROM kategori WHERE status = 'aktif' OR nama = '" . mysqli_real_escape_string($conn, $data['kategori']) . "' ORDER BY urutan ASC, nama ASC");
+    while ($kat = mysqli_fetch_assoc($qKat)):
+    ?>
+        <option value="<?= htmlspecialchars($kat['nama']) ?>" <?= $data['kategori'] === $kat['nama'] ? 'selected' : '' ?>>
+            <?= htmlspecialchars($kat['nama']) ?>
+        </option>
+    <?php endwhile; ?>
 </select>
 
 

@@ -106,7 +106,10 @@ $total_menu = count($menus);
 
             <div class="product-summary-card">
                 <span>Kategori</span>
-                <strong>5</strong>
+                <strong><?php
+$jmlKat = mysqli_fetch_assoc(mysqli_query($conn, "SELECT COUNT(*) AS jml FROM kategori"));
+echo (int)$jmlKat['jml'];
+?></strong>
             </div>
 
             <div class="product-summary-card">
@@ -143,25 +146,14 @@ $total_menu = count($menus);
                     Semua
                 </button>
 
-                <button class="filter-btn" data-category="Paket Nasi Padang">
-                    Paket Nasi
-                </button>
-
-                <button class="filter-btn" data-category="Lauk Utama">
-                    Lauk Utama
-                </button>
-
-                <button class="filter-btn" data-category="Gulai & Masakan Berkuah">
-                    Gulai
-                </button>
-
-                <button class="filter-btn" data-category="Lauk Tambahan">
-                    Tambahan
-                </button>
-
-                <button class="filter-btn" data-category="Minuman">
-                    Minuman
-                </button>
+               <?php
+$qFilter = mysqli_query($conn, "SELECT nama FROM kategori ORDER BY urutan ASC, nama ASC");
+while ($f = mysqli_fetch_assoc($qFilter)):
+?>
+    <button class="filter-btn" data-category="<?= htmlspecialchars($f['nama']); ?>">
+        <?= htmlspecialchars($f['nama']); ?>
+    </button>
+<?php endwhile; ?>
 
             </div>
 

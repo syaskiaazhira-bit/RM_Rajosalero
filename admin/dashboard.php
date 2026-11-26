@@ -28,15 +28,23 @@ $total_pesanan = mysqli_fetch_assoc(
 
 
 
-// PENDAPATAN HARI INI
+// PENDAPATAN HARI INI (dari keuangan: menu + nasi tambahan, tanpa ongkir)
 $pendapatan = mysqli_fetch_assoc(
-    mysqli_query($conn,"
-        SELECT SUM(total_harga) total
-        FROM pesanan
-        WHERE DATE(created_at)=CURDATE()
-        AND status='Selesai'
-    ")
+    mysqli_query($conn,
+        "SELECT COALESCE(SUM(jumlah), 0) AS total FROM keuangan
+         WHERE jenis = 'Masuk' AND kategori = 'Penjualan' AND DATE(tanggal) = CURDATE()")
 )['total'] ?? 0;
+
+// STOK MENU YANG HABIS / MENIPIS
+$stokPeringatan = [];
+$qStokMenu = mysqli_query($conn,
+    "SELECT nama_menu, stok FROM menu
+     WHERE status = 'aktif' AND stok IS NOT NULL AND stok <= 3
+     ORDER BY stok ASC, nama_menu ASC LIMIT 6"
+);
+while ($sm = mysqli_fetch_assoc($qStokMenu)) {
+    $stokPeringatan[] = $sm;
+}
 
 
 
@@ -329,6 +337,29 @@ Data stok
 
 
 
+
+<?php if (!empty($stokPeringatan)): ?>
+<section class="dashboard-card" style="margin-bottom:24px;">
+    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <div>
+            <h2 style="margin:0;font-family:'Cormorant Garamond',serif;color:#7d1f1b;">Stok Menu Perlu Perhatian</h2>
+            <small style="color:#806b5d;">Menu yang habis atau tinggal sedikit porsi.</small>
+        </div>
+        <a href="stok_menu.php" style="color:#7d1f1b;font-weight:600;text-decoration:none;">Kelola Stok</a>
+    </div>
+
+    <?php foreach ($stokPeringatan as $sp): ?>
+        <div style="display:flex;justify-content:space-between;align-items:center;padding:10px 0;border-bottom:1px solid #eee2d7;">
+            <span><?= htmlspecialchars($sp['nama_menu']) ?></span>
+            <?php if ((int)$sp['stok'] === 0): ?>
+                <span style="background:#fbe7e6;color:#9d2824;padding:4px 12px;border-radius:20px;font-size:.8rem;font-weight:600;">Habis</span>
+            <?php else: ?>
+                <span style="background:#fff3d6;color:#8a6100;padding:4px 12px;border-radius:20px;font-size:.8rem;font-weight:600;">Sisa <?= (int)$sp['stok'] ?> porsi</span>
+            <?php endif; ?>
+        </div>
+    <?php endforeach; ?>
+</section>
+<?php endif; ?>
 
 <!-- CONTENT -->
 
